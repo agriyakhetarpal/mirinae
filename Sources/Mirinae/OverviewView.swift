@@ -71,7 +71,7 @@ struct OverviewView: View {
                     if let color = controller.status?.colorLeft?.name {
                         Text(localizing: color)
                     }
-                    if let fw = controller.debugData?.softwareVersion {
+                    if let fw = controller.firmwareVersion ?? controller.debugData?.softwareVersion {
                         Text(verbatim: fw).monospaced()
                     }
                 }
@@ -104,12 +104,12 @@ struct OverviewView: View {
     }
 
     private func caseLevel(_ s: ExtendedStatus) -> Int? {
-        if let level = s.basic.batteryCase, level > 0 { return level }
+        if let level = s.basic.batteryCase, (0...100).contains(level) { return level }
         return controller.lastKnownCase?.level
     }
 
     private func caseNote(_ s: ExtendedStatus) -> LocalizedStringKey? {
-        if let level = s.basic.batteryCase, level > 0 { return nil }
+        if let level = s.basic.batteryCase, (0...100).contains(level) { return nil }
         if let last = controller.lastKnownCase {
             let ago = RelativeDateTimeFormatter().localizedString(for: last.date, relativeTo: Date())
             return "Last seen \(ago)"

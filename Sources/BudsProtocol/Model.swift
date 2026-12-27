@@ -12,6 +12,7 @@ public enum Feature: String, CaseIterable, Sendable {
     case gearFitTest, debugSku, pairingMode, ambientSoundVolume, autoAdjustSound, headTracking
     case cradleSerialNumber, sppLegacyMessageHeader, deviceColor, rename, smartThingsFind, usageReport
     case hotCommandLanguageUpdate, hiddenAtMode, customEqualizer
+    case sensorDiagnostics, statusRefreshKeepsChannel
 }
 
 public enum ServiceUUID {
@@ -177,9 +178,10 @@ public enum BudsModel: Int, CaseIterable, Sendable, Identifiable, Comparable, Co
 
     /// nil = always, number = minimum extended status revision.
     public var featureRules: [Feature: Int?] {
+        var rules: [Feature: Int?]
         switch self {
         case .buds:
-            return [
+            rules = [
                 .seamlessConnection: 3, .ambientVoiceFocus: nil, .ambientSound: nil,
                 .legacyAmbientSoundVolumeLevels: nil,
                 .buildInfo: nil, .batteryType: nil, .voltage: nil, .current: nil, .pairingMode: nil,
@@ -187,7 +189,7 @@ public enum BudsModel: Int, CaseIterable, Sendable, Identifiable, Comparable, Co
                 .sppLegacyMessageHeader: nil, .usageReport: nil,
             ]
         case .budsPlus:
-            return [
+            rules = [
                 .ambientSound: nil, .ambientSidetone: 8, .ambientExtraLoud: 9, .seamlessConnection: 11,
                 .firmwareUpdates: 8,
                 .gamingMode: nil, .doubleTapVolume: nil, .caseBattery: nil, .fragmentedMessages: nil, .buildInfo: nil,
@@ -195,14 +197,14 @@ public enum BudsModel: Int, CaseIterable, Sendable, Identifiable, Comparable, Co
                 .smartThingsFind: 12, .usageReport: nil, .hiddenAtMode: nil,
             ]
         case .budsLive:
-            return [
+            rules = [
                 .seamlessConnection: 3, .ambientPassthrough: 5, .anc: nil, .gamingMode: nil, .caseBattery: nil,
                 .fragmentedMessages: nil, .stereoPan: 7, .spatialSensor: 9, .bixbyWakeup: 1, .firmwareUpdates: nil,
                 .buildInfo: nil, .voltage: nil, .debugSku: nil, .callPathControl: 8, .pairingMode: nil,
                 .ambientSoundVolume: nil, .deviceColor: nil, .smartThingsFind: 4, .usageReport: nil, .hiddenAtMode: nil,
             ]
         case .budsPro:
-            return [
+            rules = [
                 .seamlessConnection: nil, .stereoPan: 5, .doubleTapVolume: 7, .firmwareUpdates: nil,
                 .detectConversations: nil,
                 .noiseControl: nil, .gamingMode: nil, .caseBattery: nil, .fragmentedMessages: nil, .spatialSensor: nil,
@@ -215,7 +217,7 @@ public enum BudsModel: Int, CaseIterable, Sendable, Identifiable, Comparable, Co
                 .deviceColor: nil, .smartThingsFind: nil, .usageReport: nil, .hiddenAtMode: nil,
             ]
         case .buds2:
-            return [
+            rules = [
                 .seamlessConnection: nil, .stereoPan: nil, .firmwareUpdates: nil, .noiseControl: nil,
                 .ambientSound: nil,
                 .anc: nil, .gamingMode: nil, .caseBattery: nil, .fragmentedMessages: nil, .bixbyWakeup: nil,
@@ -227,7 +229,7 @@ public enum BudsModel: Int, CaseIterable, Sendable, Identifiable, Comparable, Co
                 .deviceColor: nil, .rename: nil, .spatialSensor: 10, .smartThingsFind: nil, .usageReport: nil,
             ]
         case .buds2Pro:
-            return [
+            rules = [
                 .seamlessConnection: nil, .stereoPan: nil, .doubleTapVolume: nil, .firmwareUpdates: nil,
                 .detectConversations: nil,
                 .noiseControl: nil, .noiseControlModeDualSide: nil, .gamingMode: nil, .caseBattery: nil,
@@ -241,8 +243,8 @@ public enum BudsModel: Int, CaseIterable, Sendable, Identifiable, Comparable, Co
                 .cradleSerialNumber: nil,
                 .deviceColor: nil, .rename: nil, .smartThingsFind: nil, .usageReport: nil,
             ]
-        case .budsFE, .budsCore:
-            return [
+        case .budsFE:
+            rules = [
                 .seamlessConnection: nil, .stereoPan: nil, .doubleTapVolume: nil, .firmwareUpdates: nil,
                 .noiseControl: nil,
                 .gamingMode: nil, .caseBattery: nil, .gearFitTest: nil, .fragmentedMessages: nil, .bixbyWakeup: nil,
@@ -253,8 +255,22 @@ public enum BudsModel: Int, CaseIterable, Sendable, Identifiable, Comparable, Co
                 .callPathControl: nil, .fmgRingWhileWearing: nil, .chargingState: nil, .noiseControlModeDualSide: nil,
                 .deviceColor: nil, .rename: nil, .smartThingsFind: nil, .usageReport: nil,
             ]
+        case .budsCore:
+            // Core is not a renamed Buds FE: it has no head-tracking byte, its firmware has no
+            // reachable ambient-volume controls, and it uses a different FOTA container.
+            // It also rejects the legacy all-data sensor request (0x26).
+            rules = [
+                .seamlessConnection: nil, .stereoPan: nil, .doubleTapVolume: nil,
+                .noiseControl: nil,
+                .gamingMode: nil, .caseBattery: nil, .gearFitTest: nil, .fragmentedMessages: nil, .bixbyWakeup: nil,
+                .ambientSound: nil, .anc: nil, .ancNoiseReductionLevels: nil, .ambientSidetone: nil,
+                .noiseControlsWithOneEarbud: nil, .debugSku: nil, .advancedTouchLock: nil,
+                .advancedTouchLockForCalls: nil,
+                .callPathControl: nil, .fmgRingWhileWearing: nil, .chargingState: nil, .noiseControlModeDualSide: nil,
+                .deviceColor: nil, .rename: nil, .smartThingsFind: nil, .usageReport: nil,
+            ]
         case .buds3FE:
-            return [
+            rules = [
                 .seamlessConnection: nil, .stereoPan: nil, .customEqualizer: nil, .doubleTapVolume: nil,
                 .firmwareUpdates: nil,
                 .noiseControl: nil, .gamingMode: nil, .caseBattery: nil, .gearFitTest: nil, .fragmentedMessages: nil,
@@ -265,7 +281,7 @@ public enum BudsModel: Int, CaseIterable, Sendable, Identifiable, Comparable, Co
                 .usageReport: nil,
             ]
         case .buds3, .buds4:
-            return [
+            rules = [
                 .seamlessConnection: nil, .stereoPan: nil, .customEqualizer: nil, .firmwareUpdates: nil,
                 .noiseControl: nil,
                 .ambientSound: nil, .anc: nil, .gamingMode: nil, .caseBattery: nil, .fragmentedMessages: nil,
@@ -279,7 +295,7 @@ public enum BudsModel: Int, CaseIterable, Sendable, Identifiable, Comparable, Co
                 .usageReport: nil, .hotCommandLanguageUpdate: 2, .noiseControlAdaptive: nil,
             ]
         case .buds3Pro, .buds4Pro:
-            return [
+            rules = [
                 .seamlessConnection: nil, .stereoPan: nil, .customEqualizer: nil, .doubleTapVolume: nil,
                 .firmwareUpdates: nil,
                 .detectConversations: nil, .noiseControl: nil, .noiseControlModeDualSide: nil, .gamingMode: nil,
@@ -293,6 +309,15 @@ public enum BudsModel: Int, CaseIterable, Sendable, Identifiable, Comparable, Co
                 .smartThingsFind: nil, .usageReport: nil, .hotCommandLanguageUpdate: 2, .noiseControlAdaptive: nil,
             ]
         }
+        // Every other generation accepts the legacy debug packet. Core instead returns a
+        // fixed zero-filled buffer, so skip that request and keep the control channel open
+        // while polling the diagnostics it does answer.
+        if self != .budsCore {
+            rules.updateValue(nil, forKey: .sensorDiagnostics)
+        } else {
+            rules.updateValue(nil, forKey: .statusRefreshKeepsChannel)
+        }
+        return rules
     }
 
     public func supports(_ feature: Feature, revision: Int? = nil) -> Bool {

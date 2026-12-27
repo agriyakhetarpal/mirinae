@@ -48,6 +48,85 @@ import Testing
         #expect(s.unparsedTail == [0x00, 0x00])
     }
 
+    @Test func testBudsCoreCapabilities() {
+        #expect(!BudsModel.budsCore.supports(.sensorDiagnostics))
+        #expect(BudsModel.budsCore.supports(.statusRefreshKeepsChannel))
+        #expect(!BudsModel.budsCore.supports(.firmwareUpdates))
+        #expect(!BudsModel.budsCore.supports(.ambientCustomize))
+        #expect(!BudsModel.budsCore.supports(.ambientSoundVolume))
+        #expect(BudsModel.budsCore.supports(.noiseControl))
+        #expect(BudsModel.budsCore.supports(.caseBattery))
+        #expect(BudsModel.budsFE.supports(.sensorDiagnostics))
+        #expect(!BudsModel.budsFE.supports(.statusRefreshKeepsChannel))
+        #expect(BudsModel.buds2.supports(.sensorDiagnostics))
+        #expect(!BudsModel.buds2.supports(.statusRefreshKeepsChannel))
+    }
+
+    @Test func testBudsCoreLiveHardware() throws {
+        // Captured from SM-R410, firmware R410XXU0AYE4, over RFCOMM on 2026-12-27.
+        let status: [UInt8] = [
+            0x00, 0x0a, 0x64, 0x64, 0x01, 0x00, 0x11, 0xff, 0x00, 0x00, 0xbf, 0x32, 0x01, 0x00,
+            0x42, 0x01, 0x42, 0x01, 0x00, 0x00, 0x04, 0x66, 0x00, 0x00, 0x00, 0x10, 0x00, 0x01,
+            0x00, 0x01, 0x11, 0x02, 0x01, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0x00, 0x9d, 0x0e,
+            0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00,
+        ]
+        let s = try #require(ExtendedStatus.decode(status, model: .budsCore))
+        #expect(s.basic.batteryLeft == 100)
+        #expect(s.basic.batteryRight == 100)
+        #expect(s.basic.batteryCase == 255)
+        #expect(s.touchActionLeft == .volume)
+        #expect(s.touchActionRight == .noiseControls)
+        #expect(!s.touchpadLocked)
+        #expect(s.noiseControlMode == .noiseCancelling)
+        #expect(s.noiseControlCycleLeft == .ancAndAmbient)
+        #expect(s.colorLeft?.name == "Onyx")
+        #expect(s.stereoBalance == 16)
+        #expect(s.headTracking == nil)
+        #expect(s.adjustSoundSync == nil)
+        #expect(s.unparsedTail == [0x00, 0x01] + [UInt8](repeating: 0, count: 12))
+        #expect(!BudsModel.budsCore.supports(.firmwareUpdates))
+        #expect(!BudsModel.budsCore.supports(.ambientSoundVolume))
+        #expect(!BudsModel.budsCore.supports(.ambientCustomize))
+        #expect(BudsModel.budsFE.supports(.firmwareUpdates))
+        #expect(BudsModel.budsFE.supports(.ambientCustomize))
+
+        var versionPayload: [UInt8] = [0x10, 0x10]
+        let version = Array("R410XXU0AYE4".utf8) + [UInt8](repeating: 0, count: 8)
+        versionPayload += version + version + [0x01, 0x01]
+        let info = try #require(VersionInfo(versionPayload))
+        #expect(info.leftSoftwareVersion == "R410XXU0AYE4")
+        #expect(info.rightSoftwareVersion == "R410XXU0AYE4")
+        #expect(info.softwareVersion == "R410XXU0AYE4")
+        #expect(info.trailingBytes == [0x01, 0x01])
+        #expect(VersionInfo([0x10, 0x10] + [UInt8](repeating: 0, count: 40)) == nil)
+
+        // This firmware acknowledges DEBUG_GET_ALL_DATA with a zeroed body, not sensor data.
+        var coreDebug: [UInt8] = [0x00, 0x10, 0x10, 0x64, 0x01]
+        coreDebug += [UInt8](repeating: 0, count: 108)
+        #expect(DebugAllData(coreDebug, model: .budsCore) == nil)
+        #expect(DebugAllData([UInt8](repeating: 0, count: 113), model: .budsCore) == nil)
+    }
+
+    @Test func testUsageReportV2LiveHardware() throws {
+        // USAGE_REPORT_V2 (0x47) from the same Core; legacy USAGE_REPORT has a different layout.
+        let report = try #require(
+            UsageReport(v2: [
+                0x03,
+                0x45, 0x42, 0x30, 0x30, 0x30, 0x31, 0x00, 0x01, 0x06, 0x61, 0x00, 0x62, 0x00, 0x63, 0x00,
+                0x45, 0x42, 0x30, 0x30, 0x30, 0x32, 0x00, 0x02, 0x09, 0x61, 0xe5, 0x2b, 0x62, 0x0e, 0x06,
+                0x63, 0x3d, 0x00,
+                0x45, 0x42, 0x30, 0x30, 0x31, 0x32, 0x00, 0x14, 0x05, 0x00, 0x7b, 0x04, 0x00, 0x00,
+            ]))
+        #expect(report.entries.count == 7)
+        #expect(report.entries[0].label == "EB0001 · a")
+        #expect(report.entries[3].key == "EB0002")
+        #expect(report.entries[3].value == 0x2be5)
+        #expect(report.entries[6].label == "EB0012 · Wired charges, left")
+        #expect(report.entries[6].value == 1147)
+        #expect(UsageReport(v2: [0x01, 0x45, 0x42]) == nil)
+    }
+
     @Test func testSkuIdentifiesModel() throws {
         let sku = try #require(SkuInfo(Array("SM-R177NZWAINSSM-R177NZWAINS".utf8)))
         #expect(sku.model == .buds2)

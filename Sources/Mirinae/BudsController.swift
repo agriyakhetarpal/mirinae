@@ -77,6 +77,7 @@ final class BudsController: ObservableObject {
     @Published private(set) var fitTestRunning = false
     @Published private(set) var selfTest: SelfTestResult?
     @Published private(set) var versionInfoRaw: [UInt8]?
+    @Published private(set) var firmwareVersion: String?
     @Published private(set) var lastResponse: GenericResponse?
     @Published private(set) var lastUpdate: Date?
     @Published private(set) var lastKnownCase: (level: Int, date: Date)?
@@ -116,6 +117,7 @@ final class BudsController: ObservableObject {
     private var reconnectAttempts = 0
     private var reconnectTask: Task<Void, Never>?
     private var refreshRequested = false
+    private var refreshCompletion: Task<Void, Never>?
     private var autoRefreshTimer: Timer?
     private var connectTimeout: Task<Void, Never>?
 
@@ -172,7 +174,7 @@ final class BudsController: ObservableObject {
         parser = FrameParser(framing: model.framing)
         personalName = UserDefaults.standard.string(forKey: Preferences.personalNamePrefix + device.address)
         if let saved = UserDefaults.standard.array(forKey: Preferences.lastCasePrefix + device.address) as? [Double],
-            saved.count == 2
+            saved.count == 2, (0...100).contains(Int(saved[0]))
         {
             lastKnownCase = (Int(saved[0]), Date(timeIntervalSince1970: saved[1]))
         }
@@ -338,27 +340,36 @@ final class BudsController: ObservableObject {
         reconnectAttempts = 0
         if let device = transport.device { events.watchDisconnect(of: device) }
         note("Channel open")
+        if refreshRequested {
+            refreshRequested = false
+            refreshCompletion?.cancel()
+            isRefreshing = false
+        }
         startAutoRefresh()
         send(Commands.debugSku)
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.isConnected else { return }
+                guard let self, self.isConnected, self.model.supports(.sensorDiagnostics),
+                    self.firmwareTransfer?.isActive != true
+                else { return }
                 self.send(Commands.debugAllData)
             }
         }
     }
 
     private func channelClosed() {
-        let wasConnected = state == .connected
+        guard state == .connected else { return }
+        let requestedRefresh = refreshRequested
         state = .disconnected
+        refreshRequested = false
+        refreshCompletion?.cancel()
         keepAlive?.invalidate()
         headTrackingActive = false
         refreshTimer?.invalidate()
         isFinding = false
         firmwareTransfer?.connectionDropped()
-        if refreshRequested {
-            refreshRequested = false
+        if requestedRefresh {
             connect()
             return
         }
@@ -369,12 +380,26 @@ final class BudsController: ObservableObject {
             return
         }
         note("Channel closed")
-        if wasConnected { scheduleReconnect() }
+        scheduleReconnect()
     }
 
-    /// The firmware only sends its status when the channel opens, so a refresh reopens it.
+    /// Models that stream status while the channel stays open can be polled in place.
+    /// Other firmware only resends the full status after the control channel is reopened.
     func refreshStatus() {
         guard isConnected, !refreshRequested, !isRenaming, firmwareTransfer?.isActive != true else { return }
+        if model.supports(.sensorDiagnostics) || model.supports(.statusRefreshKeepsChannel) {
+            note("Polling diagnostics")
+            refreshRequested = true
+            isRefreshing = true
+            refreshCompletion = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled, let self, self.refreshRequested else { return }
+                self.completePoll()
+                self.note("Diagnostic poll completed without a status update")
+            }
+            refreshDiagnostics()
+            return
+        }
         refreshRequested = true
         isRefreshing = true
         stopHeadTracking()
@@ -431,10 +456,12 @@ final class BudsController: ObservableObject {
     func send(_ message: SPPMessage, note text: String? = nil) {
         guard isConnected else { return }
         let bytes = message.encoded(framing: model.framing)
-        if transport.write(bytes) {
+        switch transport.write(bytes) {
+        case .success:
             append(.outgoing, text ?? "\(message)", raw: bytes)
-        } else {
-            append(.note, "Write failed for \(message.id)")
+        case .failure(let error):
+            append(.note, "Write failed for \(message.id): \(error.localizedDescription)")
+            if !transport.isOpen { channelClosed() }
         }
     }
 
@@ -523,10 +550,38 @@ final class BudsController: ObservableObject {
         case .debugBuildInfo: buildInfo = ByteReader.ascii(m.payload)
         case .batteryType: batteryTypes = BatteryTypes(m.payload)
         case .cradleSerialNumber: cradle = CradleInfo(m.payload)
-        case .socBatteryCycle: batteryCycles = BatteryCycles(m.payload)
-        case .debugGetAllData: debugData = DebugAllData(m.payload, model: model)
-        case .usageReport: usage = UsageReport(m.payload)
-        case .versionInfo: versionInfoRaw = m.payload
+        case .socBatteryCycle:
+            batteryCycles = BatteryCycles(m.payload)
+            if !model.supports(.sensorDiagnostics) { completePoll() }
+        case .debugGetAllData:
+            if m.isResponse, model == .budsCore, m.payload.count > 5,
+                m.payload.dropFirst(5).allSatisfy({ $0 == 0 })
+            {
+                debugData = nil
+                completePoll()
+                note("Sensor diagnostics are unavailable on \(model.displayName) firmware")
+            } else if let data = DebugAllData(m.payload, model: model) {
+                debugData = data
+                completePoll()
+            } else {
+                note("Could not decode sensor diagnostics for \(model.displayName)")
+            }
+        case .usageReport:
+            usage = UsageReport(m.payload)
+            if usage == nil { note("Could not decode USAGE_REPORT") }
+        case .usageReportV2:
+            usage = UsageReport(v2: m.payload)
+            if usage == nil { note("Could not decode USAGE_REPORT_V2") }
+        case .versionInfo:
+            versionInfoRaw = m.payload
+            firmwareVersion = VersionInfo(m.payload)?.softwareVersion ?? firmwareVersion
+        case .versionInfoLong:
+            versionInfoRaw = m.payload
+            if let info = VersionInfo(m.payload) {
+                firmwareVersion = info.softwareVersion
+            } else {
+                note("Could not decode VERSION_INFO_LONG for \(model.displayName)")
+            }
         case .checkTheFitOfEarbudsResult:
             fitResult = FitTestResult(m.payload)
             fitTestRunning = false
@@ -555,7 +610,8 @@ final class BudsController: ObservableObject {
     // MARK: Firmware
 
     var currentFirmware: FirmwareBuild? {
-        debugData.flatMap { FirmwareBuild(name: $0.softwareVersion) }
+        firmwareVersion.flatMap(FirmwareBuild.init(name:))
+            ?? debugData.flatMap { FirmwareBuild(name: $0.softwareVersion) }
     }
 
     var newerFirmware: FirmwareBuild? {
@@ -656,7 +712,7 @@ final class BudsController: ObservableObject {
     }
 
     private func rememberCase(_ level: Int?) {
-        guard let level, level > 0 else { return }
+        guard let level, (0...100).contains(level) else { return }
         lastKnownCase = (level, Date())
         if let selectedAddress {
             UserDefaults.standard.set(
@@ -851,12 +907,25 @@ final class BudsController: ObservableObject {
 
     // MARK: Diagnostics
 
+    private func completePoll() {
+        guard refreshRequested else { return }
+        refreshRequested = false
+        refreshCompletion?.cancel()
+        isRefreshing = false
+    }
+
     func refreshDiagnostics() {
-        send(Commands.debugAllData)
+        if model.supports(.sensorDiagnostics) {
+            send(Commands.debugAllData)
+        }
         send(Commands.debugSerialNumber)
         send(Commands.debugBuildInfo)
         send(Commands.batteryType)
-        send(Commands.versionInfo)
+        if model >= .buds3 || model == .budsCore {
+            send(SPPMessage(id: .versionInfoLong))
+        } else {
+            send(Commands.versionInfo)
+        }
         if model.supports(.cradleSerialNumber, revision: status?.revision) { send(Commands.cradleSerialNumber) }
         send(Commands.batteryCycles)
     }

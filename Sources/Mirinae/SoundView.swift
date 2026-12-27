@@ -57,7 +57,9 @@ struct SoundView: View {
 
     @ViewBuilder
     private func ambient(_ s: ExtendedStatus) -> some View {
-        if model.supports(.ambientSound) {
+        if model.supports(.ambientSoundVolume) || model.supports(.ambientCustomize, revision: s.revision)
+            || s.extraHighAmbient != nil
+        {
             SwiftUI.Section {
                 if model.supports(.ambientSoundVolume), let volume = s.ambientSoundVolume {
                     let extra = s.extraHighAmbient == true

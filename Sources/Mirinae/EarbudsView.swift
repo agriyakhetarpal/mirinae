@@ -106,7 +106,8 @@ struct EarbudsView: View {
                         "Case",
                         value: s.basic.isCaseCharging
                             ? "Charging"
-                            : (s.basic.batteryCase.map { $0 > 0 ? "\($0)%" : "Not reporting" } ?? "Unknown"))
+                            : (s.basic.batteryCase.map { (0...100).contains($0) ? "\($0)%" : "Not reporting" }
+                                ?? "Unknown"))
                     LabeledContent("Buds coupled", value: s.basic.isCoupled ? "Yes" : "No")
                     if let fmm = s.fmmRevision {
                         LabeledContent("SmartThings Find revision") { Text(verbatim: "\(fmm)") }

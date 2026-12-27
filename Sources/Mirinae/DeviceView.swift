@@ -69,8 +69,11 @@ struct DeviceView: View {
     @ViewBuilder
     private var firmware: some View {
         SwiftUI.Section("Firmware") {
+            if let version = controller.firmwareVersion {
+                MonoRow("Version", version)
+            }
             if let data = controller.debugData {
-                MonoRow("Version", data.softwareVersion)
+                MonoRow("Debug firmware", data.softwareVersion)
                 LabeledContent("Hardware revision", value: data.hardwareVersion)
                 MonoRow("Touch controller firmware", data.touchSoftwareVersion)
             }
@@ -185,7 +188,13 @@ struct DeviceView: View {
 
     @ViewBuilder
     private var battery: some View {
-        if let d = controller.debugData {
+        if controller.debugData == nil, let cycles = controller.batteryCycles {
+            SwiftUI.Section("Battery") {
+                LabeledContent("Charge cycles") {
+                    Text(verbatim: String(format: "%.1f / %.1f", cycles.left, cycles.right)).monospacedDigit()
+                }
+            }
+        } else if let d = controller.debugData {
             SwiftUI.Section {
                 Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 6) {
                     GridRow {
