@@ -79,7 +79,7 @@ struct MenuPanelView: View {
                         if controller.model.supports(.caseBattery) {
                             BatteryTile(
                                 label: "Case",
-                                level: (s.basic.batteryCase ?? 0) > 0
+                                level: (s.basic.batteryCase.map { (0...100).contains($0) } ?? false)
                                     ? s.basic.batteryCase : controller.lastKnownCase?.level,
                                 charging: s.basic.isCaseCharging, worn: false, isCase: true)
                         }

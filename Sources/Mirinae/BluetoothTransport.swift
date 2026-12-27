@@ -81,6 +81,18 @@ enum TransportError: LocalizedError {
     }
 }
 
+enum RFCOMMWriteError: LocalizedError {
+    case closed, tooLarge(Int, Int), failed(IOReturn)
+
+    var errorDescription: String? {
+        switch self {
+        case .closed: return "The RFCOMM channel is closed."
+        case .tooLarge(let length, let mtu): return "Packet size \(length) exceeds the RFCOMM MTU \(mtu)."
+        case .failed(let code): return "RFCOMM write failed with IOReturn \(code)."
+        }
+    }
+}
+
 final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     var onOpen: (() -> Void)?
     var onClose: (() -> Void)?
@@ -170,10 +182,13 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     }
 
     @discardableResult
-    func write(_ bytes: [UInt8]) -> Bool {
-        guard let channel, channel.isOpen() else { return false }
+    func write(_ bytes: [UInt8]) -> Result<Void, RFCOMMWriteError> {
+        guard let channel, channel.isOpen() else { return .failure(.closed) }
+        let mtu = Int(channel.getMTU())
+        guard bytes.count <= mtu else { return .failure(.tooLarge(bytes.count, mtu)) }
         var copy = bytes
-        return channel.writeSync(&copy, length: UInt16(copy.count)) == kIOReturnSuccess
+        let result = channel.writeSync(&copy, length: UInt16(copy.count))
+        return result == kIOReturnSuccess ? .success(()) : .failure(.failed(result))
     }
 
     func rfcommChannelOpenComplete(_ rfcommChannel: IOBluetoothRFCOMMChannel!, status error: IOReturn) {

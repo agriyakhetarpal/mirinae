@@ -298,7 +298,8 @@ public struct ExtendedStatus: Hashable, Sendable {
             return s
         }
 
-        s.adjustSoundSync = r[8].map { $0 == 1 }
+        // Core has no low-latency setting; byte 8 is part of the shared status layout only.
+        s.adjustSoundSync = model == .budsCore ? nil : r[8].map { $0 == 1 }
         eq(r[9])
         let lock = r[10] ?? 0
         if model.supports(.advancedTouchLock, revision: revision) {
@@ -456,9 +457,12 @@ public struct ExtendedStatus: Hashable, Sendable {
                 s.bixbyKeyword = t.byte().map(Int.init)
                 s.hearingTestValue = t.byte().map(Int.init)
                 if let v = s.hearingTestValue { s.autoAdjustSound = !(v == 0 || v == 1) }
-                if model == .budsFE || model == .budsCore || model == .buds3FE {
+                if model == .budsFE || model == .buds3FE {
                     t.skip(1)  // amplify ambient sound, unused
                     s.headTracking = t.bool()
+                    if let charging = t.byte() { basic.applyCharging(charging) }
+                } else if model == .budsCore {
+                    t.skip(1)  // amplify ambient sound, unused
                     if let charging = t.byte() { basic.applyCharging(charging) }
                 } else {
                     s.headTracking = t.bool()

@@ -51,6 +51,16 @@ enum FirmwareArchive {
         return image
     }
 
+    static func downloadCore(_ build: FirmwareBuild) async throws -> CoreFirmwareImage {
+        let url = base.appendingPathComponent("download").appendingPathComponent(build.name)
+        let (data, response) = try await session.data(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw FirmwareError.archiveUnavailable }
+        guard data.count <= 32_000_000 else { throw FirmwareError.imageTooLarge }
+        let image = try CoreFirmwareImage([UInt8](data))
+        guard image.build.name == build.name else { throw FirmwareError.wrongModel(.budsCore) }
+        return image
+    }
+
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20

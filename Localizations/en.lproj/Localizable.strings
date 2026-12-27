@@ -187,6 +187,9 @@
 /* Sources/Mirinae/SoundView.swift */
 "Customise ambient sound" = "Customise ambient sound";
 
+/* Sources/Mirinae/DeviceView.swift */
+"Debug firmware" = "Debug firmware";
+
 /* Sources/Mirinae/SettingsView.swift */
 "Device" = "Device";
 
@@ -753,6 +756,9 @@
 
 /* Sources/Mirinae/EarbudsView.swift */
 "The name is stored on the earbuds. Devices that are already paired, this Mac included, keep showing the old name until you pair them again." = "The name is stored on the earbuds. Devices that are already paired, this Mac included, keep showing the old name until you pair them again.";
+
+/* Sources/Mirinae/BluetoothTransport.swift */
+"The RFCOMM channel is closed." = "The RFCOMM channel is closed.";
 
 /* Sources/Mirinae/BluetoothTransport.swift */
 "The service record has no RFCOMM channel." = "The service record has no RFCOMM channel.";

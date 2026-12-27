@@ -77,7 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func runDebugAction() {
         guard let action = ProcessInfo.processInfo.environment["MIRINAE_DEBUG_ACTION"] else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+        let delay = action == "fw-install" ? 8.0 : 4.0
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             switch action {
             case "settings": AppActions.showSettings()
             case "window": AppActions.showMainWindow()
@@ -87,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "rename-same": BudsController.shared.rename(to: BudsController.shared.deviceName)
             case "fw-check": BudsController.shared.checkForFirmware()
             case "fw-dry": BudsController.shared.firmwareDryRun()
+            case "fw-install": BudsController.shared.installNewestFirmware()
             case "connect": BudsController.shared.connect()
             case "watcher-on", "watcher-off":
                 do {

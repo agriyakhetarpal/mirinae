@@ -72,6 +72,15 @@ The case battery byte is 0 whenever the earbuds cannot see the case. With both b
 the case the value comes and goes with the lid: open lid, the buds report it, closed lid,
 they report 0. The lid itself does not trigger a push, so a refresh is needed after opening it.
 
+Galaxy Buds Core (`SM-R410`, observed on `R410XXU0AYE4`) uses the same `GEARMANAGER` channel.
+On connect it pushes `VERSION_INFO_LONG` (0x68) and `USAGE_REPORT_V2` (0x47) instead of the
+Buds2 `VERSION_INFO` / `USAGE_REPORT` pair. The extended status has no head-tracking byte
+after the unused amplify-ambient field, and the case battery is `0xFF` when the case is not
+reporting. `DEBUG_GET_ALL_DATA` (0x26) returns a fixed zero-filled body, so Mirinae does not
+send that request and refreshes Core by polling the diagnostics the firmware does answer,
+without dropping the control channel. Firmware updates stay disabled: Core images use a
+different FOTA container magic (`0xABCDABCD`) from the `0xCAFECAFE` parser.
+
 Settings changed on the earbuds themselves arrive as pushes (`NOISE_CONTROLS_UPDATE`,
 `TOUCH_UPDATED`, `STATUS_UPDATED`, and so on). Settings sent from the host are confirmed with
 `UNIVERSAL_MSG_ID_ACKNOWLEDGEMENT` (0x42), whose payload is the original id followed by the

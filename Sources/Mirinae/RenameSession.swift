@@ -60,7 +60,10 @@ final class RenameSession {
     }
 
     private func send(_ message: SPPMessage) {
-        transport.write(message.encoded(framing: .alternative))
+        switch transport.write(message.encoded(framing: .alternative)) {
+        case .success: break
+        case .failure(let error): finish(.failure(Failure.transport(error.localizedDescription)))
+        }
     }
 
     private func receive(_ bytes: [UInt8]) {

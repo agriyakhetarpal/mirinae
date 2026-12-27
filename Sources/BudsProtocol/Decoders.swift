@@ -41,6 +41,31 @@ public struct BatteryTypes: Hashable, Sendable {
     }
 }
 
+/// VERSION_INFO_LONG (0x68): two hardware-version bytes followed by a 20-byte,
+/// zero-padded ASCII software version for each earbud. Core pushes this on connection.
+public struct VersionInfo: Hashable, Sendable {
+    public let leftSoftwareVersion: String
+    public let rightSoftwareVersion: String
+    public let trailingBytes: [UInt8]
+
+    public init?(_ payload: [UInt8]) {
+        guard payload.count >= 42 else { return nil }
+        func version(_ range: Range<Int>) -> String {
+            ByteReader.ascii(Array(payload[range])).trimmingCharacters(in: .controlCharacters.union(.whitespaces))
+        }
+        leftSoftwareVersion = version(2..<22)
+        rightSoftwareVersion = version(22..<42)
+        trailingBytes = Array(payload.dropFirst(42))
+        guard FirmwareBuild(name: leftSoftwareVersion) != nil || FirmwareBuild(name: rightSoftwareVersion) != nil else {
+            return nil
+        }
+    }
+
+    public var softwareVersion: String {
+        !leftSoftwareVersion.isEmpty ? leftSoftwareVersion : rightSoftwareVersion
+    }
+}
+
 public struct CradleInfo: Hashable, Sendable {
     public var softwareVersion: String
     public var serialNumber: String
@@ -99,6 +124,9 @@ public struct DebugAllData: Hashable, Sendable {
 
     public init?(_ p: [UInt8], model: BudsModel) {
         guard model != .buds, p.count >= 5 else { return nil }
+        // Some Core firmware returns a fixed-size all-zero body instead of the sensor payload.
+        // It is not a firmware version, a radio address or a 0 V / 0 °C measurement.
+        guard p.contains(where: { $0 != 0 }) else { return nil }
         var r = ByteReader(p)
         messageVersion = Int(r.byte() ?? 0)
         let hw = r.byte() ?? 0
@@ -121,6 +149,9 @@ public struct DebugAllData: Hashable, Sendable {
         }
         let base = 2 + swLength
         guard p.count >= base + 81 else { return nil }
+        // Core can return its hardware/version header with every subsequent sensor field zeroed.
+        // Do not turn that acknowledgement into fake addresses, firmware and 0 V measurements.
+        if model == .budsCore, !p[base...].contains(where: { $0 != 0 }) { return nil }
         touchSoftwareVersion = String(format: "0x%X", p[base])
         localAddress = ByteReader.macAddress(p, at: base + 1)
         peerAddress = ByteReader.macAddress(p, at: base + 7)
@@ -148,8 +179,14 @@ public struct UsageReport: Hashable, Sendable {
     public struct Entry: Hashable, Sendable, Identifiable {
         public var key: String
         public var value: UInt32
-        public var id: String { key }
-        public var label: String { UsageReport.labels[key] ?? key }
+        public var detail: Character?
+        public var id: String { key + (detail.map(String.init) ?? "") }
+        public var label: String {
+            guard let detail else { return UsageReport.labels[key] ?? key }
+            let name = UsageReport.v2Labels[key] ?? key
+            guard detail.asciiValue != 0 else { return "\(key) · \(name)" }
+            return "\(key) · \(UsageReport.v2DetailLabels[key]?[detail] ?? String(detail))"
+        }
     }
 
     public var entries: [Entry]
@@ -161,10 +198,78 @@ public struct UsageReport: Hashable, Sendable {
         var r = ByteReader(payload, offset: 1)
         for _ in 0..<Int(count) {
             guard let key = r.ascii(5), let value = r.int32() else { break }
-            result.append(Entry(key: key, value: UInt32(bitPattern: value)))
+            result.append(Entry(key: key, value: UInt32(bitPattern: value), detail: nil))
         }
         entries = result
     }
+
+    /// USAGE_REPORT_V2 (0x47): a seven-byte id, a type/value-width byte, the data length,
+    /// then detail-tagged little-endian values of one, two or four bytes.
+    public init?(v2 payload: [UInt8]) {
+        guard let count = payload.first else { return nil }
+        var entries: [Entry] = []
+        var offset = 1
+        func read(_ size: Int) -> UInt32? {
+            guard offset + size <= payload.count else { return nil }
+            let value = payload[offset..<offset + size].enumerated().reduce(UInt32(0)) {
+                $0 | UInt32($1.element) << (8 * $1.offset)
+            }
+            offset += size
+            return value
+        }
+        for _ in 0..<Int(count) {
+            guard offset + 9 <= payload.count else { return nil }
+            let key = ByteReader.ascii(Array(payload[offset..<offset + 7]))
+                .trimmingCharacters(in: .controlCharacters.union(.whitespaces))
+            guard !key.isEmpty else { return nil }
+            let header = payload[offset + 7]
+            let size = Int(header & 0x0F)
+            let dataLength = Int(payload[offset + 8])
+            // The length includes each value's one-byte detail tag.
+            guard [1, 2, 4].contains(size), dataLength > 0, dataLength % (size + 1) == 0,
+                offset + 9 + dataLength <= payload.count
+            else { return nil }
+            offset += 9
+            for _ in 0..<(dataLength / (size + 1)) {
+                guard let detail = read(1).flatMap({ UnicodeScalar(UInt8($0)) }).map(Character.init),
+                    let value = read(size)
+                else { return nil }
+                entries.append(Entry(key: key, value: value, detail: detail))
+            }
+        }
+        guard offset == payload.count else { return nil }
+        self.entries = entries
+    }
+
+    public static let v2Labels: [String: String] = [
+        "9001": "Single tap", "9002": "Double tap", "9003": "Triple tap",
+        "9004": "Touch and hold left", "9005": "Touch and hold right", "9006": "Touch and hold both",
+        "9007": "Ambient sound duration", "9008": "Ambient sound count",
+        "9009": "Music streaming duration", "9010": "Music streaming count",
+        "9011": "Wearing duration", "9012": "Wearing count", "9013": "Low battery events",
+        "9014": "Discharging errors", "9015": "Charging errors", "9016": "CPU assertion exceptions",
+        "9019": "Noise cancelling duration", "9021": "Battery consumption per use",
+        "9022": "Primary bud switches", "9023": "Disconnects during incoming call",
+        "9024": "Disconnects during call", "9032": "Right earbud charging cycles",
+        "9033": "Left earbud charging cycles",
+        "EB0001": "Wearing both, noise control off", "EB0002": "Wearing left, noise control off",
+        "EB0003": "Wearing right, noise control off", "EB0004": "Wearing both, ANC",
+        "EB0007": "Wearing both, ambient sound",
+        "EB0008": "Wireless charges, left", "EB0009": "Wireless charges, right",
+        "EB0010": "PowerShare charges, left", "EB0011": "PowerShare charges, right",
+        "EB0012": "Wired charges, left", "EB0013": "Wired charges, right",
+        "EB0014": "Wireless charging time, left", "EB0015": "Wireless charging time, right",
+        "EB0016": "PowerShare charging time, left", "EB0017": "PowerShare charging time, right",
+        "EB0018": "Wired charging time, left", "EB0019": "Wired charging time, right",
+    ]
+
+    public static let v2DetailLabels: [String: [Character: String]] = [
+        "9001": ["a": "Media play", "b": "Media pause"],
+        "9002": ["a": "Next", "b": "Other A", "c": "Other B"],
+        "9004": ["a": "Voice assistant", "b": "Noise control", "c": "Volume"],
+        "9005": ["a": "Voice assistant", "b": "Noise control", "c": "Volume"],
+        "9011": ["a": "Left", "b": "Right", "c": "Both"],
+    ]
 
     public static let labels: [String: String] = [
         "PLAY": "Single tap: play", "PAUS": "Single tap: pause", "NEXT": "Double tap: next",

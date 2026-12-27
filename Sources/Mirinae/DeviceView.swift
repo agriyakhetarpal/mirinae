@@ -12,6 +12,7 @@ struct DeviceView: View {
         @Published var confirmInstall = false
         @Published var pendingBuild: FirmwareBuild?
         @Published var pendingImage: FirmwareImage?
+        @Published var pendingCoreImage: CoreFirmwareImage?
     }
 
     var body: some View {
@@ -69,8 +70,11 @@ struct DeviceView: View {
     @ViewBuilder
     private var firmware: some View {
         SwiftUI.Section("Firmware") {
+            if let version = controller.firmwareVersion {
+                MonoRow("Version", version)
+            }
             if let data = controller.debugData {
-                MonoRow("Version", data.softwareVersion)
+                MonoRow("Debug firmware", data.softwareVersion)
                 LabeledContent("Hardware revision", value: data.hardwareVersion)
                 MonoRow("Touch controller firmware", data.touchSoftwareVersion)
             }
@@ -96,22 +100,9 @@ struct DeviceView: View {
         if controller.model.supports(.firmwareUpdates) {
             SwiftUI.Section {
                 if let transfer = controller.firmwareTransfer {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            if transfer.isActive { ProgressView().controlSize(.small) }
-                            Text(localizing: transfer.phase.label)
-                            Spacer()
-                            if transfer.isActive {
-                                Button("Cancel") { controller.clearFirmwareTransfer() }
-                            } else {
-                                Button("Dismiss") { controller.clearFirmwareTransfer() }
-                            }
-                        }
-                        if transfer.phase == .sending || transfer.phase == .flashing || transfer.phase == .done {
-                            ProgressView(value: Double(transfer.percent), total: 100)
-                            Text(verbatim: "\(transfer.percent)%").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
+                    transferProgress(phase: transfer.phase, percent: transfer.percent, active: transfer.isActive)
+                } else if let transfer = controller.coreFirmwareTransfer {
+                    transferProgress(phase: transfer.phase, percent: transfer.percent, active: transfer.isActive)
                 } else {
                     LabeledContent("Updates") {
                         HStack {
@@ -126,7 +117,8 @@ struct DeviceView: View {
                     if let newer = controller.newerFirmware {
                         LabeledContent("Install \(newer.name)") {
                             Button("Install…") {
-                                ui.pendingBuild = newer; ui.pendingImage = nil; ui.confirmInstall = true
+                                ui.pendingBuild = newer; ui.pendingImage = nil; ui.pendingCoreImage = nil
+                                ui.confirmInstall = true
                             }
                             .disabled(controller.firmwarePreflightProblem != nil)
                         }
@@ -148,7 +140,9 @@ struct DeviceView: View {
             }
             .confirmationDialog("Install this firmware?", isPresented: $ui.confirmInstall) {
                 Button("Install") {
-                    if let image = ui.pendingImage {
+                    if let image = ui.pendingCoreImage {
+                        controller.installCoreFirmware(image: image)
+                    } else if let image = ui.pendingImage {
                         controller.installFirmware(image: image)
                     } else if let build = ui.pendingBuild {
                         controller.installFirmware(build)
@@ -170,12 +164,18 @@ struct DeviceView: View {
         guard panel.runModal() == .OK, let url = panel.url, let data = FileManager.default.contents(atPath: url.path)
         else { return }
         do {
-            let image = try FirmwareImage([UInt8](data))
-            guard image.model == controller.model else {
-                controller.note("That image is for \(image.model?.displayName ?? "another model")")
-                return
+            if controller.model == .budsCore {
+                ui.pendingCoreImage = try CoreFirmwareImage([UInt8](data))
+                ui.pendingImage = nil
+            } else {
+                let image = try FirmwareImage([UInt8](data))
+                guard image.model == controller.model else {
+                    controller.note("That image is for \(image.model?.displayName ?? "another model")")
+                    return
+                }
+                ui.pendingImage = image
+                ui.pendingCoreImage = nil
             }
-            ui.pendingImage = image
             ui.pendingBuild = nil
             ui.confirmInstall = true
         } catch {
@@ -183,9 +183,34 @@ struct DeviceView: View {
         }
     }
 
+    private func transferProgress(phase: FirmwareTransfer.Phase, percent: Int, active: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                if active { ProgressView().controlSize(.small) }
+                Text(localizing: phase.label)
+                Spacer()
+                if active {
+                    Button("Cancel") { controller.clearFirmwareTransfer() }
+                } else {
+                    Button("Dismiss") { controller.clearFirmwareTransfer() }
+                }
+            }
+            if phase == .sending || phase == .flashing || phase == .done {
+                ProgressView(value: Double(percent), total: 100)
+                Text(verbatim: "\(percent)%").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     @ViewBuilder
     private var battery: some View {
-        if let d = controller.debugData {
+        if controller.debugData == nil, let cycles = controller.batteryCycles {
+            SwiftUI.Section("Battery") {
+                LabeledContent("Charge cycles") {
+                    Text(verbatim: String(format: "%.1f / %.1f", cycles.left, cycles.right)).monospacedDigit()
+                }
+            }
+        } else if let d = controller.debugData {
             SwiftUI.Section {
                 Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 6) {
                     GridRow {

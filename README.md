@@ -117,7 +117,8 @@ a bud), the app updates immediately.
 | Model                                                                       | Status                                                                                                                                                        |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Galaxy Buds 2 (SM-R177)                                                     | Developed and tested on this model!                                                                                                                           |
-| Buds2 Pro, Buds FE, Buds Core, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro | Decoders have been written from published layouts, untested. [Please report any issues you encounter!](https://github.com/agriyakhetarpal/mirinae/issues/new) |
+| Galaxy Buds Core (SM-R410)                                                  | Tested on firmware `R410XXU0AYE4`: battery, wear, noise controls, find, and live status. Sensor diagnostics and firmware updates are unavailable on this firmware. |
+| Buds2 Pro, Buds FE, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro            | Decoders have been written from published layouts, untested. [Please report any issues you encounter!](https://github.com/agriyakhetarpal/mirinae/issues/new) |
 | Buds+, Buds Live, Buds Pro                                                  | Untested but should more or less work. [Please report any issues you encounter!](https://github.com/agriyakhetarpal/mirinae/issues/new)                       |
 | Galaxy Buds (2019)                                                          | Framing and status decoding only, untested                                                                                                                    |
 
